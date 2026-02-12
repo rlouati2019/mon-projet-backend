@@ -1,0 +1,102 @@
+version: 2.1
+
+orbs:
+  # Orb Node officiel CircleCI (pratique pour les caches npm, mais on reste libre d'utiliser nos commandes)
+  node: circleci/node@5.0.0
+
+# Variables (optionnelles) pour éviter de répéter les URLs — tu peux aussi mettre les URLs en dur dans chaque "git clone"
+commands:
+  print_node_versions:
+    steps:
+      - run:
+          name: Afficher versions Node & npm
+          command: |
+            node -v
+            npm -v
+
+jobs:
+  checkoutEtTests:
+    docker:
+      - image: cimg/node:20.12  # image Node maintenue par CircleCI
+    environment:
+      BACKEND_REPO: "https://github.com/rlouati2019/mon-projet-backend.git"
+    steps:
+      - checkout  # récupère juste le repo COURANT (backend) qui contient .circleci/config.yml
+      - print_node_versions
+      - run:
+          name: Cloner le dépôt backend (exigé par le labo)
+          command: |
+            rm -rf backend
+            git clone "$BACKEND_REPO" backend
+      - run:
+          name: Installer les dépendances du backend
+          working_directory: backend
+          command: npm ci || npm install
+      - run:
+          name: Lancer les tests du backend (script "test")
+          working_directory: backend
+          command: npm test
+
+  integrationFrontend:
+    docker:
+      - image: cimg/node:20.12
+    environment:
+      BACKEND_REPO: "https://github.com/rlouati2019/mon-projet-backend.git"
+      FRONTEND_REPO: "https://github.com/rlouati2019/mon-projet-frontend.git"
+    steps:
+      - checkout
+      - print_node_versions
+
+      # Clonage des deux dépôts (backend puis frontend)
+      - run:
+          name: Cloner le dépôt backend
+          command: |
+            rm -rf backend
+            git clone "$BACKEND_REPO" backend
+      - run:
+          name: Cloner le dépôt frontend
+          command: |
+            rm -rf frontend
+            git clone "$FRONTEND_REPO" frontend
+
+      # Installer & builder le frontend
+      - run:
+          name: Installer dépendances frontend
+          working_directory: frontend
+          command: npm ci || npm install
+      - run:
+          name: Build du frontend
+          working_directory: frontend
+          command: npm run build
+
+      # Préparer backend/public et copier le build
+      - run:
+          name: Préparer répertoire public dans le backend
+          command: |
+            mkdir -p backend/public
+            cp -R frontend/build/* backend/public/
+
+      # (Optionnel) Installer deps backend ici si tu veux figer un node_modules pour la suite
+      # - run:
+      #     name: Installer dépendances backend (optionnel)
+      #     working_directory: backend
+      #     command: npm ci || npm install
+
+      # Rendre le backend (avec public/) disponible pour le job suivant
+      - persist_to_workspace:
+          root: .
+          paths:
+            - backend
+
+  deploiement:
+    docker:
+      - image: cimg/node:20.12
+    steps:
+      # Récupérer le workspace produit par integrationFrontend
+      - attach_workspace:
+          at: .
+      - run:
+          name: Vérifier l’arborescence finale du backend (preuve de "prêt à déployer")
+          command: |
+            cd backend
+            ls -Rl
