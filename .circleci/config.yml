@@ -100,3 +100,15 @@ jobs:
           command: |
             cd backend
             ls -Rl
+ 
+workflows:
+  version: 2
+  workflow_labo_circleci:
+    jobs:
+      - checkoutEtTests
+      - integrationFrontend:
+          requires:
+            - checkoutEtTests
+      - deploiement:
+          requires:
+            - integrationFrontend
